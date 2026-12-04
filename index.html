@@ -848,11 +848,13 @@
   function renderImportCandidates(messages){
     var existingOrderNos = state.items.map(function(i){ return i.orderNo; }).filter(Boolean);
     importCandidates = [];
+    var domainMatchCount = 0;
 
     messages.forEach(function(msg){
       var fromAddr = (msg.from && msg.from.emailAddress && msg.from.emailAddress.address) || "";
       var store = matchStoreFromSender(fromAddr);
       if (!store) return;
+      domainMatchCount++;
       var subject = msg.subject || "";
       var bodyText = (msg.body && msg.body.content) || "";
       if (!IMPORT_KEYWORDS.test(subject) && !IMPORT_KEYWORDS.test(bodyText.slice(0, 500))) return;
@@ -876,14 +878,15 @@
 
     var listEl = document.getElementById("importList");
     var subEl = document.getElementById("importSubtitle");
+    var debugInfo = "(스캔 "+messages.length+"건 중 도메인일치 "+domainMatchCount+"건, 키워드통과 "+importCandidates.length+"건)";
     if (importCandidates.length === 0){
-      subEl.textContent = "주문/배송 관련 메일을 찾지 못했어요.";
+      subEl.textContent = "주문/배송 관련 메일을 찾지 못했어요. " + debugInfo;
       listEl.innerHTML = '<p class="text-center text-sm text-stone-400 py-8">조건에 맞는 메일이 없어요.</p>';
       document.getElementById("btnImportConfirm").classList.add("hidden");
       return;
     }
 
-    subEl.textContent = importCandidates.length + "건을 찾았어요. 가져올 항목을 선택하세요.";
+    subEl.textContent = importCandidates.length + "건을 찾았어요. 가져올 항목을 선택하세요. " + debugInfo;
     listEl.innerHTML = importCandidates.map(function(c, idx){
       var detailBits = [];
       if (c.price != null) detailBits.push(fmtMoney(c.price));
