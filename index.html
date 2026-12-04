@@ -790,8 +790,6 @@
     "nike.com": "Nike",
     "macys.com": "Macy's"
   };
-  var IMPORT_KEYWORDS = /order\s*(confirmation|confirmed|placed|number|receipt)|shipping\s*confirmation|shipped|has\s*shipped|out for delivery|your\s*order|return\s*(confirmation|received|label)|refund\s*(confirmation|issued|processed)|tracking|invoice|receipt|주문\s*확인|배송|반품\s*확인|환불\s*확인/i;
-
   function matchStoreFromSender(fromAddr){
     fromAddr = (fromAddr||"").toLowerCase();
     for (var domain in STORE_DOMAINS){
@@ -848,19 +846,16 @@
   function renderImportCandidates(messages){
     var existingOrderNos = state.items.map(function(i){ return i.orderNo; }).filter(Boolean);
     importCandidates = [];
-    var domainMatchCount = 0;
 
     messages.forEach(function(msg){
       var fromAddr = (msg.from && msg.from.emailAddress && msg.from.emailAddress.address) || "";
       var store = matchStoreFromSender(fromAddr);
-      if (!store) return;
-      domainMatchCount++;
       var subject = msg.subject || "";
+      if (!/order|shipping/i.test(subject)) return;
       var bodyText = (msg.body && msg.body.content) || "";
-      if (!IMPORT_KEYWORDS.test(subject) && !IMPORT_KEYWORDS.test(bodyText.slice(0, 500))) return;
 
       var parsed = parseEmailText(subject + "\n" + bodyText);
-      if (!parsed.store) parsed.store = store;
+      if (!parsed.store) parsed.store = store || "직접입력";
       var dup = parsed.orderNo && existingOrderNos.indexOf(parsed.orderNo) !== -1;
 
       importCandidates.push({
@@ -878,7 +873,7 @@
 
     var listEl = document.getElementById("importList");
     var subEl = document.getElementById("importSubtitle");
-    var debugInfo = "(스캔 "+messages.length+"건 중 도메인일치 "+domainMatchCount+"건, 키워드통과 "+importCandidates.length+"건)";
+    var debugInfo = "(스캔 "+messages.length+"건 중 제목에 order/shipping 포함 "+importCandidates.length+"건)";
     if (importCandidates.length === 0){
       subEl.textContent = "주문/배송 관련 메일을 찾지 못했어요. " + debugInfo;
       listEl.innerHTML = '<p class="text-center text-sm text-stone-400 py-8">조건에 맞는 메일이 없어요.</p>';
