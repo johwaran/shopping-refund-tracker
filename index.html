@@ -5,6 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>쇼핑 & 환불 트래커</title>
 <script src="https://cdn.tailwindcss.com"></script>
+<script src="https://cdn.jsdelivr.net/npm/@azure/msal-browser@3/lib/msal-browser.min.js"></script>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+KR:wght@400;500;600;700;800&display=swap" rel="stylesheet">
 <style>
@@ -30,10 +31,15 @@
       <h1 class="text-xl sm:text-2xl font-bold tracking-tight">쇼핑 & 환불 트래커</h1>
       <p class="text-sm text-stone-500 mt-0.5">구매 내역과 반품/환불 기한을 한눈에</p>
     </div>
-    <button id="btnAdd" class="shrink-0 inline-flex items-center gap-1.5 bg-stone-900 text-white px-4 py-2.5 rounded-xl text-sm font-semibold hover:bg-stone-700 active:scale-95 transition">
-      <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>
-      추가
-    </button>
+    <div class="flex items-center gap-2">
+      <button id="btnImportEmail" class="shrink-0 inline-flex items-center gap-1.5 bg-white text-stone-700 ring-1 ring-stone-300 px-3 py-2.5 rounded-xl text-xs sm:text-sm font-semibold hover:bg-stone-50 active:scale-95 transition">
+        📧 <span class="hidden sm:inline">Hotmail 가져오기</span><span class="sm:hidden">가져오기</span>
+      </button>
+      <button id="btnAdd" class="shrink-0 inline-flex items-center gap-1.5 bg-stone-900 text-white px-4 py-2.5 rounded-xl text-sm font-semibold hover:bg-stone-700 active:scale-95 transition">
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>
+        추가
+      </button>
+    </div>
   </header>
 
   <!-- Summary cards -->
@@ -219,6 +225,24 @@
     <div class="flex gap-2">
       <button id="btnConfirmCancel" class="flex-1 text-sm font-semibold text-stone-600 px-4 py-2.5 rounded-xl hover:bg-stone-100">취소</button>
       <button id="btnConfirmOk" class="flex-1 text-sm font-semibold text-white bg-red-600 px-4 py-2.5 rounded-xl hover:bg-red-700">삭제</button>
+    </div>
+  </div>
+</div>
+
+<!-- Import review modal -->
+<div id="importOverlay" class="hidden fixed inset-0 bg-black/40 z-40 flex items-end sm:items-center justify-center p-0 sm:p-4">
+  <div class="modal-enter bg-white w-full sm:max-w-lg sm:rounded-2xl rounded-t-2xl p-5 sm:p-6 max-h-[90vh] overflow-y-auto">
+    <div class="flex items-center justify-between mb-1">
+      <h2 class="text-lg font-bold">이메일에서 가져오기</h2>
+      <button id="btnCloseImport" class="text-stone-400 hover:text-stone-700 p-1">
+        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
+      </button>
+    </div>
+    <p id="importSubtitle" class="text-xs text-stone-400 mb-3">최근 메일에서 주문/배송 관련 내용을 찾고 있어요...</p>
+    <div id="importList" class="flex flex-col gap-2 mb-4"></div>
+    <div class="flex gap-2">
+      <button id="btnImportCancel" class="flex-1 text-sm font-semibold text-stone-600 px-4 py-2.5 rounded-xl hover:bg-stone-100">닫기</button>
+      <button id="btnImportConfirm" class="hidden flex-1 text-sm font-semibold text-white bg-stone-900 px-4 py-2.5 rounded-xl hover:bg-stone-700">선택한 항목 가져오기</button>
     </div>
   </div>
 </div>
@@ -740,6 +764,194 @@
     updateTrackingLinkUI();
     updateDeadlinePreview();
     showToast(filled.length ? filled.join(", ")+" 채웠어요 — 확인해주세요" : "인식된 정보가 없어요. 직접 입력해주세요");
+  });
+
+  // ---------- Hotmail / Microsoft Graph import ----------
+  var MSAL_CLIENT_ID = "f1354e5f-ea94-4cf5-9597-ecf0f8b8ea01";
+  var msalInstance = null;
+  if (window.msal){
+    msalInstance = new msal.PublicClientApplication({
+      auth: {
+        clientId: MSAL_CLIENT_ID,
+        authority: "https://login.microsoftonline.com/consumers",
+        redirectUri: "https://johwaran.github.io/shopping-refund-tracker/"
+      },
+      cache: { cacheLocation: "localStorage" }
+    });
+  }
+
+  var STORE_DOMAINS = {
+    "amazon.com": "Amazon",
+    "target.com": "Target",
+    "walmart.com": "Walmart",
+    "bestbuy.com": "Best Buy",
+    "nike.com": "Nike",
+    "macys.com": "Macy's"
+  };
+  var IMPORT_KEYWORDS = /order\s*(confirmation|confirmed|placed|number)|shipped|shipping\s*confirmation|out for delivery|has\s*shipped|your\s*order|tracking|invoice|receipt|주문\s*확인|배송/i;
+
+  function matchStoreFromSender(fromAddr){
+    fromAddr = (fromAddr||"").toLowerCase();
+    for (var domain in STORE_DOMAINS){
+      if (fromAddr.indexOf(domain) !== -1) return STORE_DOMAINS[domain];
+    }
+    return null;
+  }
+
+  function storePresetFor(name){
+    return STORE_PRESETS.find(function(s){ return s.name === name; });
+  }
+
+  var importCandidates = [];
+
+  function handleImportClick(){
+    if (!msalInstance){ showToast("로그인 모듈을 불러오지 못했어요"); return; }
+    document.getElementById("importList").innerHTML = "";
+    document.getElementById("importSubtitle").textContent = "Hotmail 로그인 중...";
+    document.getElementById("btnImportConfirm").classList.add("hidden");
+    document.getElementById("importOverlay").classList.remove("hidden");
+
+    var accounts = msalInstance.getAllAccounts();
+    var tokenPromise;
+    if (accounts.length > 0){
+      tokenPromise = msalInstance.acquireTokenSilent({ scopes: ["Mail.Read"], account: accounts[0] })
+        .catch(function(){ return msalInstance.acquireTokenPopup({ scopes: ["Mail.Read"] }); });
+    } else {
+      tokenPromise = msalInstance.loginPopup({ scopes: ["Mail.Read"] });
+    }
+
+    tokenPromise.then(function(tokenResp){
+      document.getElementById("importSubtitle").textContent = "최근 메일에서 주문/배송 관련 내용을 찾고 있어요...";
+      return fetchAndScanEmails(tokenResp.accessToken);
+    }).catch(function(err){
+      document.getElementById("importSubtitle").textContent = "로그인에 실패했어요. 다시 시도해주세요.";
+      showToast("로그인 실패");
+    });
+  }
+
+  function fetchAndScanEmails(accessToken){
+    var url = "https://graph.microsoft.com/v1.0/me/messages?$top=50&$orderby=receivedDateTime desc&$select=subject,from,receivedDateTime,body";
+    return fetch(url, {
+      headers: {
+        "Authorization": "Bearer " + accessToken,
+        "Prefer": 'outlook.body-content-type="text"'
+      }
+    }).then(function(r){
+      if (!r.ok) throw new Error("graph fetch failed: " + r.status);
+      return r.json();
+    }).then(function(data){
+      renderImportCandidates(data.value || []);
+    }).catch(function(){
+      document.getElementById("importSubtitle").textContent = "이메일을 가져오지 못했어요.";
+      showToast("이메일을 가져오지 못했어요");
+    });
+  }
+
+  function renderImportCandidates(messages){
+    var existingOrderNos = state.items.map(function(i){ return i.orderNo; }).filter(Boolean);
+    importCandidates = [];
+
+    messages.forEach(function(msg){
+      var fromAddr = (msg.from && msg.from.emailAddress && msg.from.emailAddress.address) || "";
+      var store = matchStoreFromSender(fromAddr);
+      if (!store) return;
+      var subject = msg.subject || "";
+      var bodyText = (msg.body && msg.body.content) || "";
+      if (!IMPORT_KEYWORDS.test(subject) && !IMPORT_KEYWORDS.test(bodyText.slice(0, 500))) return;
+
+      var parsed = parseEmailText(subject + "\n" + bodyText);
+      if (!parsed.store) parsed.store = store;
+      var dup = parsed.orderNo && existingOrderNos.indexOf(parsed.orderNo) !== -1;
+
+      importCandidates.push({
+        subject: subject,
+        store: parsed.store,
+        price: parsed.price != null ? parsed.price : null,
+        orderNo: parsed.orderNo || "",
+        carrier: parsed.carrier || "",
+        trackingNo: parsed.trackingNo || "",
+        estDelivery: parsed.estDelivery || "",
+        receivedDate: (msg.receivedDateTime || "").slice(0,10),
+        dup: dup
+      });
+    });
+
+    var listEl = document.getElementById("importList");
+    var subEl = document.getElementById("importSubtitle");
+    if (importCandidates.length === 0){
+      subEl.textContent = "주문/배송 관련 메일을 찾지 못했어요.";
+      listEl.innerHTML = '<p class="text-center text-sm text-stone-400 py-8">조건에 맞는 메일이 없어요.</p>';
+      document.getElementById("btnImportConfirm").classList.add("hidden");
+      return;
+    }
+
+    subEl.textContent = importCandidates.length + "건을 찾았어요. 가져올 항목을 선택하세요.";
+    listEl.innerHTML = importCandidates.map(function(c, idx){
+      var detailBits = [];
+      if (c.price != null) detailBits.push(fmtMoney(c.price));
+      if (c.orderNo) detailBits.push("주문#"+escapeHtml(c.orderNo));
+      if (c.carrier) detailBits.push(escapeHtml(c.carrier));
+      if (c.trackingNo) detailBits.push("운송장 "+escapeHtml(c.trackingNo));
+      return '<label class="flex items-start gap-2.5 border border-stone-200 rounded-xl p-3 cursor-pointer hover:bg-stone-50">' +
+        '<input type="checkbox" data-idx="'+idx+'" class="import-check mt-1" '+(c.dup ? "" : "checked")+'>' +
+        '<span class="min-w-0">' +
+          '<span class="block text-sm font-semibold truncate">'+escapeHtml(c.store)+' · '+escapeHtml(c.subject || "(제목없음)")+'</span>' +
+          '<span class="block text-xs text-stone-400 mt-0.5">'+(detailBits.join(" · ") || "세부정보 없음")+(c.dup ? ' · <span class="text-amber-600 font-semibold">이미 등록된 주문번호</span>' : '')+'</span>' +
+        '</span>' +
+      '</label>';
+    }).join("");
+    document.getElementById("btnImportConfirm").classList.remove("hidden");
+  }
+
+  document.getElementById("btnImportEmail").addEventListener("click", handleImportClick);
+  document.getElementById("btnCloseImport").addEventListener("click", function(){
+    document.getElementById("importOverlay").classList.add("hidden");
+  });
+  document.getElementById("btnImportCancel").addEventListener("click", function(){
+    document.getElementById("importOverlay").classList.add("hidden");
+  });
+  document.getElementById("importOverlay").addEventListener("click", function(e){
+    if (e.target.id === "importOverlay") document.getElementById("importOverlay").classList.add("hidden");
+  });
+
+  document.getElementById("btnImportConfirm").addEventListener("click", function(){
+    var checks = document.querySelectorAll(".import-check:checked");
+    var added = 0;
+    checks.forEach(function(chk){
+      var c = importCandidates[Number(chk.dataset.idx)];
+      if (!c) return;
+      var preset = storePresetFor(c.store);
+      var returnDays = preset && preset.days != null ? preset.days : 30;
+      var purchaseDate = c.receivedDate || todayStr();
+      state.items.push({
+        id: uid(),
+        status: "pending",
+        refundAmount: null,
+        name: c.subject ? c.subject.slice(0, 60) : (c.store + " 주문"),
+        store: c.store,
+        price: c.price != null ? c.price : 0,
+        purchaseDate: purchaseDate,
+        returnDays: returnDays,
+        deadlineDate: addDays(purchaseDate, returnDays),
+        payment: "카드",
+        cardName: null,
+        orderNo: c.orderNo,
+        memo: "이메일에서 자동 가져옴",
+        channel: "online",
+        carrier: c.carrier || CARRIERS[0].name,
+        trackingNo: c.trackingNo,
+        estDelivery: c.estDelivery,
+        actualDelivery: ""
+      });
+      added++;
+    });
+    document.getElementById("importOverlay").classList.add("hidden");
+    if (added > 0){
+      showToast(added + "건 가져왔어요 — 내용을 확인해주세요");
+      render();
+    } else {
+      showToast("선택된 항목이 없어요");
+    }
   });
 
   function openAddModal(){
