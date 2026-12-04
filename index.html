@@ -407,7 +407,19 @@
       }
     }
     if (!result.trackingNo){
-      var genericTrack = text.match(/tracking\s*(?:number|#)?[:\s]*([A-Za-z0-9]{8,30})/i);
+      var urlTrackPatterns = [
+        { name: "UPS", re: /tracknum=([A-Za-z0-9]{8,30})/i },
+        { name: "FedEx", re: /trknbr=([A-Za-z0-9]{8,30})/i },
+        { name: "USPS", re: /tLabels=([A-Za-z0-9]{8,30})/i },
+        { name: "DHL", re: /tracking-id=([A-Za-z0-9]{8,30})/i }
+      ];
+      for (var j=0;j<urlTrackPatterns.length;j++){
+        var um = text.match(urlTrackPatterns[j].re);
+        if (um){ result.trackingNo = um[1]; if (!result.carrier) result.carrier = urlTrackPatterns[j].name; break; }
+      }
+    }
+    if (!result.trackingNo){
+      var genericTrack = text.match(/tracking\s*(?:number|#|info)?[:\s]*([A-Za-z0-9]{8,30})/i);
       if (genericTrack) result.trackingNo = genericTrack[1];
     }
 
