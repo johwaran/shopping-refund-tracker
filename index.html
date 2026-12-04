@@ -812,13 +812,9 @@
     document.getElementById("importOverlay").classList.remove("hidden");
 
     var accounts = msalInstance.getAllAccounts();
-    var tokenPromise;
-    if (accounts.length > 0){
-      tokenPromise = msalInstance.acquireTokenSilent({ scopes: ["Mail.Read"], account: accounts[0] })
-        .catch(function(){ return msalInstance.acquireTokenPopup({ scopes: ["Mail.Read"] }); });
-    } else {
-      tokenPromise = msalInstance.loginPopup({ scopes: ["Mail.Read"] });
-    }
+    var tokenPromise = accounts.length > 0
+      ? msalInstance.acquireTokenPopup({ scopes: ["Mail.Read"], account: accounts[0] })
+      : msalInstance.loginPopup({ scopes: ["Mail.Read"] });
 
     tokenPromise.then(function(tokenResp){
       document.getElementById("importSubtitle").textContent = "최근 메일에서 주문/배송 관련 내용을 찾고 있어요...";
