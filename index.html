@@ -887,7 +887,6 @@
 
       importCandidates.push({
         subject: subject,
-        bodyPreview: bodyText.slice(0, 180),
         store: parsed.store,
         price: parsed.price != null ? parsed.price : null,
         orderNo: parsed.orderNo || "",
@@ -902,15 +901,14 @@
 
     var listEl = document.getElementById("importList");
     var subEl = document.getElementById("importSubtitle");
-    var debugInfo = "(스캔 "+messages.length+"건 중 제목에 order/shipping 포함 "+importCandidates.length+"건)";
     if (importCandidates.length === 0){
-      subEl.textContent = "주문/배송 관련 메일을 찾지 못했어요. " + debugInfo;
+      subEl.textContent = "주문/배송 관련 메일을 찾지 못했어요.";
       listEl.innerHTML = '<p class="text-center text-sm text-stone-400 py-8">조건에 맞는 메일이 없어요.</p>';
       document.getElementById("btnImportConfirm").classList.add("hidden");
       return;
     }
 
-    subEl.textContent = importCandidates.length + "건을 찾았어요. 가져올 항목을 선택하세요. " + debugInfo;
+    subEl.textContent = importCandidates.length + "건을 찾았어요. 가져올 항목을 선택하세요.";
     listEl.innerHTML = importCandidates.map(function(c, idx){
       var detailBits = [];
       detailBits.push(c.orderDate ? "주문일 "+c.orderDate : "수신일 "+c.receivedDate);
@@ -923,7 +921,6 @@
         '<span class="min-w-0">' +
           '<span class="block text-sm font-semibold truncate">'+escapeHtml(c.store)+' · '+escapeHtml(c.subject || "(제목없음)")+'</span>' +
           '<span class="block text-xs text-stone-400 mt-0.5">'+(detailBits.join(" · ") || "세부정보 없음")+(c.dup ? ' · <span class="text-amber-600 font-semibold">이미 등록된 주문번호</span>' : '')+'</span>' +
-          '<span class="block text-[11px] text-stone-300 mt-1 truncate">본문: '+escapeHtml(c.bodyPreview || "(본문 없음)")+'</span>' +
         '</span>' +
       '</label>';
     }).join("");
