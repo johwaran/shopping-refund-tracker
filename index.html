@@ -769,6 +769,7 @@
   // ---------- Hotmail / Microsoft Graph import ----------
   var MSAL_CLIENT_ID = "f1354e5f-ea94-4cf5-9597-ecf0f8b8ea01";
   var msalInstance = null;
+  var msalReady = null;
   if (window.msal){
     msalInstance = new msal.PublicClientApplication({
       auth: {
@@ -778,6 +779,7 @@
       },
       cache: { cacheLocation: "localStorage" }
     });
+    msalReady = msalInstance.initialize().catch(function(e){ console.error("MSAL init failed", e); });
   }
 
   var STORE_DOMAINS = {
