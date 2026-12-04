@@ -1,0 +1,951 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>쇼핑 & 환불 트래커</title>
+<script src="https://cdn.tailwindcss.com"></script>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Noto+Sans+KR:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+<style>
+  :root { font-family: 'Noto Sans KR', sans-serif; }
+  body { font-family: 'Noto Sans KR', sans-serif; }
+  ::-webkit-scrollbar { width: 8px; height: 8px; }
+  ::-webkit-scrollbar-thumb { background: #d4d4d8; border-radius: 4px; }
+  .modal-enter { animation: modalIn .15s ease-out; }
+  @keyframes modalIn { from { opacity:0; transform: translateY(8px) scale(.98);} to { opacity:1; transform: translateY(0) scale(1);} }
+  .toast-enter { animation: toastIn .2s ease-out; }
+  @keyframes toastIn { from { opacity:0; transform: translateY(8px);} to { opacity:1; transform: translateY(0);} }
+  .card-hover { transition: box-shadow .15s ease, transform .15s ease; }
+  .card-hover:hover { box-shadow: 0 4px 16px rgba(0,0,0,.08); transform: translateY(-1px); }
+</style>
+</head>
+<body class="bg-stone-50 text-stone-900 min-h-screen pb-24">
+
+<div id="app" class="max-w-3xl mx-auto px-4 pt-6 sm:pt-10">
+
+  <!-- Header -->
+  <header class="flex items-center justify-between mb-6">
+    <div>
+      <h1 class="text-xl sm:text-2xl font-bold tracking-tight">쇼핑 & 환불 트래커</h1>
+      <p class="text-sm text-stone-500 mt-0.5">구매 내역과 반품/환불 기한을 한눈에</p>
+    </div>
+    <button id="btnAdd" class="shrink-0 inline-flex items-center gap-1.5 bg-stone-900 text-white px-4 py-2.5 rounded-xl text-sm font-semibold hover:bg-stone-700 active:scale-95 transition">
+      <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>
+      추가
+    </button>
+  </header>
+
+  <!-- Summary cards -->
+  <section id="summary" class="grid grid-cols-2 sm:grid-cols-4 gap-2.5 mb-6"></section>
+
+  <!-- Filters -->
+  <nav class="flex items-center gap-1 mb-4 border-b border-stone-200 overflow-x-auto" id="tabs">
+    <button data-tab="purchased" class="tab-btn shrink-0 whitespace-nowrap px-2.5 sm:px-3.5 py-2.5 text-xs sm:text-sm font-semibold border-b-2 -mb-px transition">구매완료</button>
+    <button data-tab="delivery" class="tab-btn shrink-0 whitespace-nowrap px-2.5 sm:px-3.5 py-2.5 text-xs sm:text-sm font-semibold border-b-2 -mb-px transition">딜리버리 트래킹</button>
+    <button data-tab="refunded" class="tab-btn shrink-0 whitespace-nowrap px-2.5 sm:px-3.5 py-2.5 text-xs sm:text-sm font-semibold border-b-2 -mb-px transition">환불</button>
+    <button data-tab="refund" class="tab-btn shrink-0 whitespace-nowrap px-2.5 sm:px-3.5 py-2.5 text-xs sm:text-sm font-semibold border-b-2 -mb-px transition">환불 해결할 제품</button>
+  </nav>
+
+  <!-- List -->
+  <section id="list" class="flex flex-col gap-2.5"></section>
+
+  <!-- Empty state -->
+  <div id="emptyState" class="hidden text-center py-16 text-stone-400">
+    <p class="text-sm">아직 등록된 구매 내역이 없어요.</p>
+    <button id="btnAddEmpty" class="mt-3 text-sm font-semibold text-stone-900 underline underline-offset-2">첫 구매 등록하기</button>
+  </div>
+
+</div>
+
+<!-- Add/Edit Modal -->
+<div id="modalOverlay" class="hidden fixed inset-0 bg-black/40 z-40 flex items-end sm:items-center justify-center p-0 sm:p-4">
+  <div id="modalBox" class="modal-enter bg-white w-full sm:max-w-md sm:rounded-2xl rounded-t-2xl p-5 sm:p-6 max-h-[90vh] overflow-y-auto">
+    <div class="flex items-center justify-between mb-4">
+      <h2 id="modalTitle" class="text-lg font-bold">구매 등록</h2>
+      <button id="btnCloseModal" class="text-stone-400 hover:text-stone-700 p-1">
+        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
+      </button>
+    </div>
+
+    <form id="purchaseForm" class="flex flex-col gap-3.5">
+      <div class="bg-stone-50 border border-dashed border-stone-300 rounded-xl p-3">
+        <label class="block text-xs font-semibold text-stone-600 mb-1.5">📧 이메일 붙여넣고 자동 채우기 (선택)</label>
+        <textarea id="fEmailPaste" rows="3" placeholder="주문확인/배송 메일 내용을 여기에 붙여넣으세요" class="w-full border border-stone-300 rounded-lg px-3 py-2 text-xs focus:outline-none focus:ring-2 focus:ring-stone-900 resize-none"></textarea>
+        <button type="button" id="btnParseEmail" class="mt-2 text-xs font-semibold text-white bg-stone-900 px-3 py-2 rounded-lg hover:bg-stone-700">자동 채우기</button>
+        <p class="text-[11px] text-stone-400 mt-1.5">상품명 등 일부 항목은 정확히 인식되지 않을 수 있어요. 채워진 내용은 꼭 확인해주세요.</p>
+      </div>
+
+      <div>
+        <label class="block text-xs font-semibold text-stone-500 mb-1">상품명 *</label>
+        <input id="fName" required type="text" placeholder="예: 겨울 패딩 자켓" class="w-full border border-stone-300 rounded-lg px-3 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-stone-900">
+      </div>
+
+      <div>
+        <label class="block text-xs font-semibold text-stone-500 mb-1">구매 방식</label>
+        <div id="channelToggle" class="grid grid-cols-2 gap-2">
+          <button type="button" data-channel="online" class="channel-btn text-sm font-semibold px-3 py-2.5 rounded-lg ring-1 transition">온라인</button>
+          <button type="button" data-channel="offline" class="channel-btn text-sm font-semibold px-3 py-2.5 rounded-lg ring-1 transition">오프라인</button>
+        </div>
+      </div>
+
+      <div class="grid grid-cols-2 gap-3">
+        <div>
+          <label class="block text-xs font-semibold text-stone-500 mb-1">구매처</label>
+          <select id="fStore" class="w-full border border-stone-300 rounded-lg px-3 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-stone-900 bg-white"></select>
+        </div>
+        <div>
+          <label class="block text-xs font-semibold text-stone-500 mb-1">가격 ($) *</label>
+          <input id="fPrice" required type="number" min="0" step="0.01" placeholder="59.99" class="w-full border border-stone-300 rounded-lg px-3 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-stone-900">
+        </div>
+      </div>
+
+      <div id="fStoreCustomWrap" class="hidden">
+        <label class="block text-xs font-semibold text-stone-500 mb-1">구매처 (직접입력)</label>
+        <input id="fStoreCustom" type="text" placeholder="쇼핑몰 이름" class="w-full border border-stone-300 rounded-lg px-3 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-stone-900">
+      </div>
+
+      <div class="grid grid-cols-2 gap-3">
+        <div>
+          <label class="block text-xs font-semibold text-stone-500 mb-1">구매일 *</label>
+          <input id="fDate" required type="date" class="w-full border border-stone-300 rounded-lg px-3 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-stone-900">
+        </div>
+        <div>
+          <label class="block text-xs font-semibold text-stone-500 mb-1">반품 가능 기간 (일)</label>
+          <input id="fReturnDays" type="number" min="0" class="w-full border border-stone-300 rounded-lg px-3 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-stone-900">
+        </div>
+      </div>
+      <div class="-mt-2">
+        <label class="block text-xs font-semibold text-stone-500 mb-1">반품 마감일</label>
+        <input id="fDeadlineDate" type="date" class="w-full border border-stone-300 rounded-lg px-3 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-stone-900">
+        <p class="text-[11px] text-stone-400 mt-1">구매일 + 반품가능기간으로 자동 계산되지만, 홀리데이 연장 반품처럼 정책이 다르면 직접 수정하세요.</p>
+      </div>
+
+      <div id="shippingFieldsWrap" class="flex flex-col gap-3.5 border-t border-stone-100 pt-3.5">
+        <div class="grid grid-cols-2 gap-3">
+          <div>
+            <label class="block text-xs font-semibold text-stone-500 mb-1">택배사</label>
+            <select id="fCarrier" class="w-full border border-stone-300 rounded-lg px-3 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-stone-900 bg-white"></select>
+          </div>
+          <div>
+            <label class="block text-xs font-semibold text-stone-500 mb-1">운송장번호</label>
+            <input id="fTrackingNo" type="text" placeholder="선택사항" class="w-full border border-stone-300 rounded-lg px-3 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-stone-900">
+          </div>
+        </div>
+        <div class="flex gap-2 -mt-1.5">
+          <a id="trackLink" href="#" target="_blank" rel="noopener" class="hidden text-xs font-semibold text-stone-600 px-3 py-1.5 rounded-lg ring-1 ring-stone-200 hover:bg-stone-50">택배사에서 배송조회 ↗</a>
+          <button type="button" id="btnCopyTracking" class="hidden text-xs font-semibold text-stone-600 px-3 py-1.5 rounded-lg ring-1 ring-stone-200 hover:bg-stone-50">운송장번호 복사</button>
+        </div>
+        <div class="grid grid-cols-2 gap-3">
+          <div>
+            <label class="block text-xs font-semibold text-stone-500 mb-1">예상 배송일</label>
+            <input id="fEstDelivery" type="date" class="w-full border border-stone-300 rounded-lg px-3 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-stone-900">
+          </div>
+          <div>
+            <label class="block text-xs font-semibold text-stone-500 mb-1">실제 배송일</label>
+            <div class="flex gap-1.5">
+              <input id="fActualDelivery" type="date" class="w-full min-w-0 border border-stone-300 rounded-lg px-2 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-stone-900">
+              <button type="button" id="btnDeliveredToday" title="오늘 배송완료로 입력" class="shrink-0 text-xs font-semibold text-stone-600 px-2.5 rounded-lg ring-1 ring-stone-200 hover:bg-stone-50">오늘</button>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <div class="grid grid-cols-2 gap-3">
+        <div>
+          <label class="block text-xs font-semibold text-stone-500 mb-1">결제수단</label>
+          <select id="fPayment" class="w-full border border-stone-300 rounded-lg px-3 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-stone-900 bg-white">
+            <option>카드</option>
+            <option>계좌이체</option>
+            <option>간편결제</option>
+            <option>현금</option>
+            <option>기타</option>
+          </select>
+        </div>
+        <div>
+          <label class="block text-xs font-semibold text-stone-500 mb-1">주문번호</label>
+          <input id="fOrderNo" type="text" placeholder="선택사항" class="w-full border border-stone-300 rounded-lg px-3 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-stone-900">
+        </div>
+      </div>
+
+      <div id="cardNameWrap" class="hidden">
+        <label class="block text-xs font-semibold text-stone-500 mb-1">카드 (선택)</label>
+        <select id="fCardName" class="w-full border border-stone-300 rounded-lg px-3 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-stone-900 bg-white">
+          <option value="">선택 안 함</option>
+          <option value="Amex">Amex</option>
+          <option value="Chase">Chase</option>
+          <option value="Bilt">Bilt</option>
+          <option value="직접입력">직접입력</option>
+        </select>
+      </div>
+      <div id="fCardNameCustomWrap" class="hidden">
+        <input id="fCardNameCustom" type="text" placeholder="카드 이름 (예: Citi Double Cash)" class="w-full border border-stone-300 rounded-lg px-3 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-stone-900">
+      </div>
+
+      <div>
+        <label class="block text-xs font-semibold text-stone-500 mb-1">메모</label>
+        <textarea id="fMemo" rows="2" placeholder="선택사항" class="w-full border border-stone-300 rounded-lg px-3 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-stone-900 resize-none"></textarea>
+      </div>
+
+      <div class="flex gap-2 mt-2">
+        <button type="button" id="btnDelete" class="hidden text-sm font-semibold text-red-600 px-4 py-2.5 rounded-xl hover:bg-red-50">삭제</button>
+        <div class="flex-1"></div>
+        <button type="button" id="btnCancel" class="text-sm font-semibold text-stone-600 px-4 py-2.5 rounded-xl hover:bg-stone-100">취소</button>
+        <button type="submit" class="text-sm font-semibold text-white bg-stone-900 px-5 py-2.5 rounded-xl hover:bg-stone-700">저장</button>
+      </div>
+    </form>
+  </div>
+</div>
+
+<!-- Status change modal -->
+<div id="statusOverlay" class="hidden fixed inset-0 bg-black/40 z-40 flex items-end sm:items-center justify-center p-0 sm:p-4">
+  <div class="modal-enter bg-white w-full sm:max-w-sm sm:rounded-2xl rounded-t-2xl p-5 sm:p-6">
+    <h2 class="text-lg font-bold mb-4">상태 변경</h2>
+    <div id="statusOptions" class="flex flex-col gap-2"></div>
+    <div id="refundAmountWrap" class="hidden mt-3">
+      <label class="block text-xs font-semibold text-stone-500 mb-1">실수령 환불 금액 ($)</label>
+      <input id="fRefundAmount" type="number" min="0" step="0.01" class="w-full border border-stone-300 rounded-lg px-3 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-stone-900">
+      <button id="btnConfirmRefund" class="mt-3 w-full text-sm font-semibold text-white bg-stone-900 px-4 py-2.5 rounded-xl hover:bg-stone-700">확인</button>
+    </div>
+    <button id="btnCloseStatus" class="mt-3 w-full text-sm font-semibold text-stone-500 px-4 py-2.5 rounded-xl hover:bg-stone-100">닫기</button>
+  </div>
+</div>
+
+<!-- Confirm delete modal -->
+<div id="confirmOverlay" class="hidden fixed inset-0 bg-black/40 z-50 flex items-center justify-center p-4">
+  <div class="modal-enter bg-white w-full max-w-xs rounded-2xl p-5">
+    <p class="text-sm font-semibold mb-1">이 항목을 삭제할까요?</p>
+    <p class="text-xs text-stone-500 mb-4">삭제하면 되돌릴 수 없어요.</p>
+    <div class="flex gap-2">
+      <button id="btnConfirmCancel" class="flex-1 text-sm font-semibold text-stone-600 px-4 py-2.5 rounded-xl hover:bg-stone-100">취소</button>
+      <button id="btnConfirmOk" class="flex-1 text-sm font-semibold text-white bg-red-600 px-4 py-2.5 rounded-xl hover:bg-red-700">삭제</button>
+    </div>
+  </div>
+</div>
+
+<!-- Toast -->
+<div id="toast" class="hidden fixed bottom-6 left-1/2 -translate-x-1/2 bg-stone-900 text-white text-sm font-medium px-4 py-2.5 rounded-xl shadow-lg z-50 toast-enter"></div>
+
+<script>
+(function(){
+  "use strict";
+
+  var STORAGE_KEY = "shoppingRefundTracker_v1";
+
+  var STORE_PRESETS = [
+    { name: "Amazon", days: 30 },
+    { name: "Target", days: 90 },
+    { name: "Walmart", days: 90 },
+    { name: "Best Buy", days: 15 },
+    { name: "Nike", days: 60 },
+    { name: "Macy's", days: 90 },
+    { name: "직접입력", days: null }
+  ];
+
+  var CARRIERS = [
+    { name: "USPS", urlFn: function(no){ return "https://tools.usps.com/go/TrackConfirmAction?tLabels="+no; } },
+    { name: "UPS", urlFn: function(no){ return "https://www.ups.com/track?loc=en_US&tracknum="+no; } },
+    { name: "FedEx", urlFn: function(no){ return "https://www.fedex.com/fedextrack/?trknbr="+no; } },
+    { name: "DHL", urlFn: function(no){ return "https://www.dhl.com/us-en/home/tracking.html?tracking-id="+no; } },
+    { name: "Amazon Logistics", urlFn: null },
+    { name: "기타", urlFn: null }
+  ];
+
+  var STATUS = {
+    pending:   { label: "구매완료",     color: "bg-blue-50 text-blue-700 ring-1 ring-blue-200" },
+    requested: { label: "반품/교환신청", color: "bg-amber-50 text-amber-700 ring-1 ring-amber-200" },
+    refunded:  { label: "환불완료",     color: "bg-emerald-50 text-emerald-700 ring-1 ring-emerald-200" },
+    denied:    { label: "환불불가",     color: "bg-stone-100 text-stone-500 ring-1 ring-stone-200" }
+  };
+
+  var state = {
+    items: load(),
+    tab: "purchased",
+    editingId: null,
+    statusTargetId: null
+  };
+
+  function load(){
+    try {
+      var raw = localStorage.getItem(STORAGE_KEY);
+      return raw ? JSON.parse(raw) : [];
+    } catch(e) { return []; }
+  }
+
+  function save(){
+    try { localStorage.setItem(STORAGE_KEY, JSON.stringify(state.items)); } catch(e) {}
+  }
+
+  function uid(){ return Date.now().toString(36) + Math.random().toString(36).slice(2,8); }
+
+  function todayStr(){
+    var d = new Date();
+    return d.getFullYear() + "-" + pad(d.getMonth()+1) + "-" + pad(d.getDate());
+  }
+  function pad(n){ return n < 10 ? "0"+n : ""+n; }
+
+  function fmtMoney(n){
+    return (n || 0).toLocaleString("en-US", { style: "currency", currency: "USD" });
+  }
+
+  function parseDate(s){
+    var parts = s.split("-");
+    return new Date(parseInt(parts[0],10), parseInt(parts[1],10)-1, parseInt(parts[2],10));
+  }
+
+  function daysBetween(fromStr, toDate){
+    var from = parseDate(fromStr);
+    var msPerDay = 86400000;
+    return Math.round((toDate.setHours(0,0,0,0) - from.setHours(0,0,0,0)) / msPerDay);
+  }
+
+  function addDays(fromStr, days){
+    var d = parseDate(fromStr);
+    d.setDate(d.getDate() + days);
+    return d.getFullYear() + "-" + pad(d.getMonth()+1) + "-" + pad(d.getDate());
+  }
+
+  function fmtDateShort(dateStr){
+    var p = dateStr.split("-");
+    return p[1]+"/"+p[2];
+  }
+
+  function parseLooseDate(str){
+    str = (str||"").trim();
+    var m = str.match(/^(\d{1,2})\/(\d{1,2})\/(\d{2,4})$/);
+    if (m){
+      var mm = parseInt(m[1],10), dd = parseInt(m[2],10), yy = parseInt(m[3],10);
+      if (yy < 100) yy += 2000;
+      return yy+"-"+pad(mm)+"-"+pad(dd);
+    }
+    var months = {jan:1,feb:2,mar:3,apr:4,may:5,jun:6,jul:7,aug:8,sep:9,oct:10,nov:11,dec:12};
+    m = str.match(/^([A-Za-z]{3,9})\.?\s+(\d{1,2})(?:,?\s*(\d{4}))?$/);
+    if (m){
+      var mon = months[m[1].slice(0,3).toLowerCase()];
+      if (mon){
+        var day = parseInt(m[2],10);
+        var year = m[3] ? parseInt(m[3],10) : new Date().getFullYear();
+        return year+"-"+pad(mon)+"-"+pad(day);
+      }
+    }
+    return null;
+  }
+
+  function parseEmailText(text){
+    var result = {};
+
+    var storeMap = [
+      [/best\s*buy/i, "Best Buy"],
+      [/macy'?s/i, "Macy's"],
+      [/amazon/i, "Amazon"],
+      [/walmart/i, "Walmart"],
+      [/target/i, "Target"],
+      [/nike/i, "Nike"]
+    ];
+    for (var i=0;i<storeMap.length;i++){
+      if (storeMap[i][0].test(text)){ result.store = storeMap[i][1]; break; }
+    }
+
+    var orderPatterns = [
+      /order\s*#\s*(\d{3}-\d{7}-\d{7})/i,
+      /order\s*(?:number|no\.?|#)[:\s]*([A-Za-z0-9\-]{6,25})/i,
+      /주문\s*번호[:\s]*([A-Za-z0-9\-]{6,25})/i
+    ];
+    for (var i=0;i<orderPatterns.length;i++){
+      var om = text.match(orderPatterns[i]);
+      if (om){ result.orderNo = om[1]; break; }
+    }
+
+    var totalMatch = text.match(/(?:order\s*total|grand\s*total)[^\$]{0,20}\$\s?([\d,]+\.\d{2})/i);
+    if (totalMatch){
+      result.price = parseFloat(totalMatch[1].replace(/,/g,""));
+    } else {
+      var all = text.match(/\$\s?([\d,]+\.\d{2})/g);
+      if (all && all.length){
+        var nums = all.map(function(s){ return parseFloat(s.replace(/[^\d.]/g,"")); });
+        result.price = Math.max.apply(null, nums);
+      }
+    }
+
+    var carrierPatterns = [
+      { name: "UPS", re: /\bUPS\b/i, trackRe: /\b1Z[0-9A-Z]{16}\b/i },
+      { name: "FedEx", re: /\bFed\s*Ex\b/i, trackRe: /\b\d{15}\b|\b\d{12}\b/ },
+      { name: "USPS", re: /\bUSPS\b/i, trackRe: /\b\d{20,22}\b/ },
+      { name: "DHL", re: /\bDHL\b/i, trackRe: /\b\d{10,11}\b/ },
+      { name: "Amazon Logistics", re: /\bAMZL\b|Amazon\s*Logistics/i, trackRe: /\bTBA\d{10,15}\b/i }
+    ];
+    for (var i=0;i<carrierPatterns.length;i++){
+      if (carrierPatterns[i].re.test(text)){
+        result.carrier = carrierPatterns[i].name;
+        var tm = text.match(carrierPatterns[i].trackRe);
+        if (tm) result.trackingNo = tm[0];
+        break;
+      }
+    }
+    if (!result.trackingNo){
+      var genericTrack = text.match(/tracking\s*(?:number|#)?[:\s]*([A-Za-z0-9]{8,30})/i);
+      if (genericTrack) result.trackingNo = genericTrack[1];
+    }
+
+    var dateMatch = text.match(/(?:arriving|estimated delivery|delivery date|expected delivery|배송\s*예정)[^\n]{0,25}?([A-Za-z]{3,9}\.?\s+\d{1,2}(?:,?\s*\d{4})?|\d{1,2}\/\d{1,2}\/\d{2,4})/i);
+    if (dateMatch){
+      var parsed = parseLooseDate(dateMatch[1]);
+      if (parsed) result.estDelivery = parsed;
+    }
+
+    return result;
+  }
+
+  function deadlineDate(item){
+    if (item.deadlineDate) return item.deadlineDate;
+    if (item.returnDays == null || item.returnDays === "" ) return null;
+    var basisDate = (item.channel === "online" && item.actualDelivery) ? item.actualDelivery : item.purchaseDate;
+    return addDays(basisDate, item.returnDays);
+  }
+
+  function deadlineInfo(item){
+    var dl = deadlineDate(item);
+    if (dl === null) return null;
+    return daysBetween(todayStr(), parseDate(dl));
+  }
+
+  // ---------- rendering ----------
+
+  function render(){
+    renderSummary();
+    renderTabs();
+    renderList();
+    save();
+  }
+
+  function renderSummary(){
+    var now = new Date();
+    var ym = now.getFullYear() + "-" + pad(now.getMonth()+1);
+    var monthSpend = 0, urgent = 0, refundedSum = 0, refundedCount = 0, deniedCount = 0;
+
+    state.items.forEach(function(it){
+      if (it.purchaseDate && it.purchaseDate.slice(0,7) === ym) monthSpend += Number(it.price)||0;
+      if (it.status === "pending" || it.status === "requested"){
+        var dd = deadlineInfo(it);
+        if (dd !== null && dd <= 3) urgent++;
+      }
+      if (it.status === "refunded"){
+        refundedSum += Number(it.refundAmount)||0;
+        refundedCount++;
+      }
+      if (it.status === "denied") deniedCount++;
+    });
+
+    var rate = (refundedCount+deniedCount) > 0 ? Math.round(refundedCount/(refundedCount+deniedCount)*100) : null;
+
+    var cards = [
+      { label: "이번 달 지출", value: fmtMoney(monthSpend) },
+      { label: "반품 임박 (D-3↓)", value: urgent + "건", accent: urgent > 0 ? "text-amber-600" : "" },
+      { label: "환불 받은 금액", value: fmtMoney(refundedSum) },
+      { label: "환불 성공률", value: rate === null ? "-" : rate + "%" }
+    ];
+
+    var html = cards.map(function(c){
+      return '<div class="bg-white rounded-xl border border-stone-200 px-3.5 py-3">' +
+        '<p class="text-[11px] font-medium text-stone-400 mb-1">'+c.label+'</p>' +
+        '<p class="text-base font-bold '+(c.accent||'')+'">'+c.value+'</p>' +
+      '</div>';
+    }).join("");
+
+    document.getElementById("summary").innerHTML = html;
+  }
+
+  function renderTabs(){
+    document.querySelectorAll(".tab-btn").forEach(function(btn){
+      var active = btn.dataset.tab === state.tab;
+      btn.className = "tab-btn shrink-0 whitespace-nowrap px-2.5 sm:px-3.5 py-2.5 text-xs sm:text-sm font-semibold border-b-2 -mb-px transition " +
+        (active ? "border-stone-900 text-stone-900" : "border-transparent text-stone-400 hover:text-stone-600");
+    });
+  }
+
+  function filteredItems(){
+    var items = state.items.slice();
+
+    if (state.tab === "purchased"){
+      items = items.filter(function(i){ return i.status === "pending" || i.status === "denied"; });
+      items.sort(function(a,b){
+        var aActive = a.status === "pending", bActive = b.status === "pending";
+        if (aActive && bActive){
+          var da = deadlineInfo(a), db = deadlineInfo(b);
+          da = da === null ? 9999 : da;
+          db = db === null ? 9999 : db;
+          return da - db;
+        }
+        if (aActive !== bActive) return aActive ? -1 : 1;
+        return (b.purchaseDate||"").localeCompare(a.purchaseDate||"");
+      });
+    } else if (state.tab === "delivery"){
+      items = items.filter(function(i){ return i.channel === "online" && !i.actualDelivery; });
+      items.sort(function(a,b){
+        var ea = a.estDelivery || "9999-99-99";
+        var eb = b.estDelivery || "9999-99-99";
+        return ea.localeCompare(eb);
+      });
+    } else if (state.tab === "refunded"){
+      items = items.filter(function(i){ return i.status === "pending"; });
+      items.sort(function(a,b){
+        var da = deadlineInfo(a), db = deadlineInfo(b);
+        da = da === null ? 9999 : da;
+        db = db === null ? 9999 : db;
+        return da - db;
+      });
+    } else if (state.tab === "refund"){
+      items = items.filter(function(i){ return i.status === "requested"; });
+      items.sort(function(a,b){
+        var da = deadlineInfo(a), db = deadlineInfo(b);
+        da = da === null ? 9999 : da;
+        db = db === null ? 9999 : db;
+        return da - db;
+      });
+    }
+    return items;
+  }
+
+  function renderList(){
+    var items = filteredItems();
+    var listEl = document.getElementById("list");
+    var emptyEl = document.getElementById("emptyState");
+
+    if (state.items.length === 0){
+      listEl.innerHTML = "";
+      emptyEl.classList.remove("hidden");
+      return;
+    }
+    emptyEl.classList.add("hidden");
+
+    if (items.length === 0){
+      listEl.innerHTML = '<p class="text-center text-sm text-stone-400 py-12">해당하는 항목이 없어요.</p>';
+      return;
+    }
+
+    listEl.innerHTML = items.map(function(it){
+      var st = STATUS[it.status];
+      var ddBadge = "";
+      if (it.status === "pending" || it.status === "requested"){
+        var dd = deadlineInfo(it);
+        var dlDate = deadlineDate(it);
+        if (dd !== null){
+          if (dd < 0) ddBadge = '<span class="text-xs font-bold text-red-600">'+fmtDateShort(dlDate)+' 마감 (기한만료)</span>';
+          else if (dd === 0) ddBadge = '<span class="text-xs font-bold text-red-600">오늘 마감</span>';
+          else if (dd <= 3) ddBadge = '<span class="text-xs font-bold text-amber-600">'+fmtDateShort(dlDate)+' 마감 (D-'+dd+')</span>';
+          else ddBadge = '<span class="text-xs text-stone-400">'+fmtDateShort(dlDate)+' 마감</span>';
+        }
+      }
+      var storeLabel = it.store || "";
+      var channelTag = it.channel === "offline" ? "오프라인" : "온라인";
+      var cardTag = it.cardName ? " · "+escapeHtml(it.cardName) : "";
+      return '<div class="card-hover bg-white border border-stone-200 rounded-xl p-4 cursor-pointer" data-id="'+it.id+'" data-action="edit">' +
+        '<div class="flex items-start justify-between gap-3">' +
+          '<div class="min-w-0">' +
+            '<p class="font-semibold text-sm truncate">'+escapeHtml(it.name)+'</p>' +
+            '<p class="text-xs text-stone-400 mt-0.5">'+escapeHtml(storeLabel)+(storeLabel?" · ":"")+it.purchaseDate+' · '+channelTag+cardTag+'</p>' +
+          '</div>' +
+          '<div class="text-right shrink-0">' +
+            '<p class="font-bold text-sm">'+fmtMoney(it.price)+'</p>' +
+            (ddBadge ? '<p class="mt-0.5">'+ddBadge+'</p>' : '') +
+          '</div>' +
+        '</div>' +
+        shippingLine(it) +
+        '<div class="flex items-center justify-between mt-3">' +
+          '<span class="text-xs font-semibold px-2.5 py-1 rounded-full '+st.color+'">'+st.label+'</span>' +
+          '<button class="text-xs font-semibold text-stone-500 hover:text-stone-900 px-2 py-1" data-id="'+it.id+'" data-action="status">상태변경</button>' +
+        '</div>' +
+      '</div>';
+    }).join("");
+  }
+
+  function findCarrier(name){
+    return CARRIERS.find(function(c){ return c.name === name; });
+  }
+
+  function shippingLine(it){
+    if (it.channel === "offline" || !it.trackingNo) return "";
+    var text, icon = "🚚 ";
+    if (it.actualDelivery) text = '<span class="text-emerald-600 font-medium">배송완료</span> '+it.actualDelivery;
+    else text = '<span class="text-stone-500 font-medium">배송중</span>'+(it.estDelivery ? " · 예상 "+it.estDelivery : "");
+    var carrier = findCarrier(it.carrier);
+    var link = "";
+    if (carrier && carrier.urlFn){
+      link = ' · <a href="'+carrier.urlFn(encodeURIComponent(it.trackingNo))+'" target="_blank" rel="noopener" class="underline underline-offset-2" data-stop="1">조회</a>';
+    }
+    return '<p class="text-xs text-stone-400 mt-1.5">'+icon+(it.carrier||"")+" "+text+link+'</p>';
+  }
+
+  function escapeHtml(s){
+    return String(s||"").replace(/[&<>"']/g, function(c){
+      return ({ "&":"&amp;", "<":"&lt;", ">":"&gt;", '"':"&quot;", "'":"&#39;" })[c];
+    });
+  }
+
+  // ---------- toast ----------
+  var toastTimer = null;
+  function showToast(msg){
+    var el = document.getElementById("toast");
+    el.textContent = msg;
+    el.classList.remove("hidden");
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(function(){ el.classList.add("hidden"); }, 1800);
+  }
+
+  // ---------- modal: add/edit ----------
+  var modalOverlay = document.getElementById("modalOverlay");
+  var form = document.getElementById("purchaseForm");
+
+  function populateStoreSelect(){
+    var sel = document.getElementById("fStore");
+    sel.innerHTML = STORE_PRESETS.map(function(s){ return '<option value="'+s.name+'">'+s.name+'</option>'; }).join("");
+  }
+  populateStoreSelect();
+
+  function populateCarrierSelect(){
+    var sel = document.getElementById("fCarrier");
+    sel.innerHTML = CARRIERS.map(function(c){ return '<option value="'+c.name+'">'+c.name+'</option>'; }).join("");
+  }
+  populateCarrierSelect();
+
+  function updateCardNameVisibility(){
+    var cardWrap = document.getElementById("cardNameWrap");
+    var customWrap = document.getElementById("fCardNameCustomWrap");
+    if (document.getElementById("fPayment").value === "카드"){
+      cardWrap.classList.remove("hidden");
+      customWrap.classList.toggle("hidden", document.getElementById("fCardName").value !== "직접입력");
+    } else {
+      cardWrap.classList.add("hidden");
+      customWrap.classList.add("hidden");
+    }
+  }
+  document.getElementById("fPayment").addEventListener("change", updateCardNameVisibility);
+  document.getElementById("fCardName").addEventListener("change", updateCardNameVisibility);
+
+  document.getElementById("fStore").addEventListener("change", function(){
+    var preset = STORE_PRESETS.find(function(s){ return s.name === this.value; }.bind(this));
+    var customWrap = document.getElementById("fStoreCustomWrap");
+    if (this.value === "직접입력"){
+      customWrap.classList.remove("hidden");
+    } else {
+      customWrap.classList.add("hidden");
+      if (preset && preset.days != null) document.getElementById("fReturnDays").value = preset.days;
+    }
+    updateDeadlinePreview();
+  });
+
+  function setChannel(channel){
+    document.getElementById("channelToggle").dataset.value = channel;
+    document.querySelectorAll(".channel-btn").forEach(function(btn){
+      var active = btn.dataset.channel === channel;
+      btn.className = "channel-btn text-sm font-semibold px-3 py-2.5 rounded-lg ring-1 transition " +
+        (active ? "ring-stone-900 bg-stone-900 text-white" : "ring-stone-200 text-stone-600 hover:bg-stone-50");
+    });
+    var wrap = document.getElementById("shippingFieldsWrap");
+    if (channel === "offline"){
+      wrap.classList.add("hidden");
+    } else {
+      wrap.classList.remove("hidden");
+    }
+  }
+
+  document.getElementById("channelToggle").addEventListener("click", function(e){
+    var btn = e.target.closest(".channel-btn");
+    if (!btn) return;
+    setChannel(btn.dataset.channel);
+    updateDeadlinePreview();
+  });
+
+  function updateDeadlinePreview(){
+    var channel = document.getElementById("channelToggle").dataset.value || "online";
+    var purchaseDate = document.getElementById("fDate").value;
+    var returnDays = document.getElementById("fReturnDays").value;
+    var actualDelivery = document.getElementById("fActualDelivery").value;
+    if (!purchaseDate || returnDays === "") return;
+    var basisDate = (channel === "online" && actualDelivery) ? actualDelivery : purchaseDate;
+    document.getElementById("fDeadlineDate").value = addDays(basisDate, Number(returnDays));
+  }
+  document.getElementById("fDate").addEventListener("input", updateDeadlinePreview);
+  document.getElementById("fReturnDays").addEventListener("input", updateDeadlinePreview);
+  document.getElementById("fActualDelivery").addEventListener("input", updateDeadlinePreview);
+
+  function updateTrackingLinkUI(){
+    var carrierName = document.getElementById("fCarrier").value;
+    var trackingNo = document.getElementById("fTrackingNo").value.trim();
+    var carrier = CARRIERS.find(function(c){ return c.name === carrierName; });
+    var link = document.getElementById("trackLink");
+    var copyBtn = document.getElementById("btnCopyTracking");
+    if (trackingNo && carrier && carrier.urlFn){
+      link.href = carrier.urlFn(encodeURIComponent(trackingNo));
+      link.classList.remove("hidden");
+    } else {
+      link.classList.add("hidden");
+    }
+    if (trackingNo) copyBtn.classList.remove("hidden"); else copyBtn.classList.add("hidden");
+  }
+  document.getElementById("fCarrier").addEventListener("change", updateTrackingLinkUI);
+  document.getElementById("fTrackingNo").addEventListener("input", updateTrackingLinkUI);
+
+  document.getElementById("btnCopyTracking").addEventListener("click", function(){
+    var trackingNo = document.getElementById("fTrackingNo").value.trim();
+    if (!trackingNo) return;
+    navigator.clipboard.writeText(trackingNo).then(function(){
+      showToast("운송장번호를 복사했어요");
+    }).catch(function(){});
+  });
+
+  document.getElementById("btnDeliveredToday").addEventListener("click", function(){
+    document.getElementById("fActualDelivery").value = todayStr();
+    updateDeadlinePreview();
+  });
+
+  document.getElementById("btnParseEmail").addEventListener("click", function(){
+    var text = document.getElementById("fEmailPaste").value;
+    if (!text.trim()){ showToast("붙여넣은 내용이 없어요"); return; }
+    var r = parseEmailText(text);
+    var filled = [];
+
+    if (r.store){
+      var presetNames = STORE_PRESETS.map(function(s){ return s.name; });
+      if (presetNames.indexOf(r.store) !== -1){
+        document.getElementById("fStore").value = r.store;
+        document.getElementById("fStore").dispatchEvent(new Event("change"));
+        document.getElementById("fStoreCustomWrap").classList.add("hidden");
+        filled.push("구매처");
+      }
+    }
+    if (r.price != null){
+      document.getElementById("fPrice").value = r.price;
+      filled.push("가격");
+    }
+    if (r.orderNo){
+      document.getElementById("fOrderNo").value = r.orderNo;
+      filled.push("주문번호");
+    }
+    if (r.carrier || r.trackingNo || r.estDelivery){
+      setChannel("online");
+    }
+    if (r.carrier){
+      document.getElementById("fCarrier").value = r.carrier;
+      filled.push("택배사");
+    }
+    if (r.trackingNo){
+      document.getElementById("fTrackingNo").value = r.trackingNo;
+      filled.push("운송장번호");
+    }
+    if (r.estDelivery){
+      document.getElementById("fEstDelivery").value = r.estDelivery;
+      filled.push("예상배송일");
+    }
+    updateTrackingLinkUI();
+    updateDeadlinePreview();
+    showToast(filled.length ? filled.join(", ")+" 채웠어요 — 확인해주세요" : "인식된 정보가 없어요. 직접 입력해주세요");
+  });
+
+  function openAddModal(){
+    state.editingId = null;
+    document.getElementById("modalTitle").textContent = "구매 등록";
+    form.reset();
+    document.getElementById("fDate").value = todayStr();
+    document.getElementById("fStore").value = STORE_PRESETS[0].name;
+    document.getElementById("fReturnDays").value = STORE_PRESETS[0].days;
+    document.getElementById("fStoreCustomWrap").classList.add("hidden");
+    document.getElementById("fCarrier").value = CARRIERS[0].name;
+    setChannel("online");
+    updateTrackingLinkUI();
+    updateDeadlinePreview();
+    updateCardNameVisibility();
+    document.getElementById("btnDelete").classList.add("hidden");
+    modalOverlay.classList.remove("hidden");
+  }
+
+  function openEditModal(id){
+    var it = state.items.find(function(i){ return i.id === id; });
+    if (!it) return;
+    state.editingId = id;
+    document.getElementById("modalTitle").textContent = "구매 수정";
+    document.getElementById("fName").value = it.name;
+    var presetNames = STORE_PRESETS.map(function(s){return s.name;});
+    if (presetNames.indexOf(it.store) !== -1 && it.store !== "직접입력"){
+      document.getElementById("fStore").value = it.store;
+      document.getElementById("fStoreCustomWrap").classList.add("hidden");
+    } else {
+      document.getElementById("fStore").value = "직접입력";
+      document.getElementById("fStoreCustomWrap").classList.remove("hidden");
+      document.getElementById("fStoreCustom").value = it.store;
+    }
+    document.getElementById("fPrice").value = it.price;
+    document.getElementById("fDate").value = it.purchaseDate;
+    document.getElementById("fReturnDays").value = it.returnDays;
+    document.getElementById("fPayment").value = it.payment || "카드";
+    document.getElementById("fOrderNo").value = it.orderNo || "";
+    document.getElementById("fMemo").value = it.memo || "";
+    setChannel(it.channel || "online");
+    document.getElementById("fCarrier").value = it.carrier || CARRIERS[0].name;
+    document.getElementById("fTrackingNo").value = it.trackingNo || "";
+    document.getElementById("fEstDelivery").value = it.estDelivery || "";
+    document.getElementById("fActualDelivery").value = it.actualDelivery || "";
+    document.getElementById("fDeadlineDate").value = deadlineDate(it) || "";
+    var cardPresets = ["Amex","Chase","Bilt"];
+    if (it.cardName && cardPresets.indexOf(it.cardName) !== -1){
+      document.getElementById("fCardName").value = it.cardName;
+    } else if (it.cardName){
+      document.getElementById("fCardName").value = "직접입력";
+      document.getElementById("fCardNameCustom").value = it.cardName;
+    } else {
+      document.getElementById("fCardName").value = "";
+    }
+    updateCardNameVisibility();
+    updateTrackingLinkUI();
+    document.getElementById("btnDelete").classList.remove("hidden");
+    modalOverlay.classList.remove("hidden");
+  }
+
+  function closeModal(){ modalOverlay.classList.add("hidden"); }
+
+  document.getElementById("btnAdd").addEventListener("click", openAddModal);
+  document.getElementById("btnAddEmpty").addEventListener("click", openAddModal);
+  document.getElementById("btnCloseModal").addEventListener("click", closeModal);
+  document.getElementById("btnCancel").addEventListener("click", closeModal);
+  modalOverlay.addEventListener("click", function(e){ if (e.target === modalOverlay) closeModal(); });
+
+  form.addEventListener("submit", function(e){
+    e.preventDefault();
+    var storeVal = document.getElementById("fStore").value;
+    if (storeVal === "직접입력") storeVal = document.getElementById("fStoreCustom").value.trim() || "직접입력";
+    var channel = document.getElementById("channelToggle").dataset.value || "online";
+
+    var data = {
+      name: document.getElementById("fName").value.trim(),
+      store: storeVal,
+      price: Number(document.getElementById("fPrice").value) || 0,
+      purchaseDate: document.getElementById("fDate").value,
+      returnDays: document.getElementById("fReturnDays").value === "" ? null : Number(document.getElementById("fReturnDays").value),
+      deadlineDate: document.getElementById("fDeadlineDate").value || null,
+      payment: document.getElementById("fPayment").value,
+      cardName: (function(){
+        if (document.getElementById("fPayment").value !== "카드") return null;
+        var cn = document.getElementById("fCardName").value;
+        if (cn === "직접입력") return document.getElementById("fCardNameCustom").value.trim() || null;
+        return cn || null;
+      })(),
+      orderNo: document.getElementById("fOrderNo").value.trim(),
+      memo: document.getElementById("fMemo").value.trim(),
+      channel: channel,
+      carrier: channel === "online" ? document.getElementById("fCarrier").value : null,
+      trackingNo: channel === "online" ? document.getElementById("fTrackingNo").value.trim() : "",
+      estDelivery: channel === "online" ? document.getElementById("fEstDelivery").value : "",
+      actualDelivery: channel === "online" ? document.getElementById("fActualDelivery").value : ""
+    };
+
+    if (!data.name || !data.purchaseDate){ return; }
+
+    if (state.editingId){
+      var it = state.items.find(function(i){ return i.id === state.editingId; });
+      Object.assign(it, data);
+      showToast("수정했어요");
+    } else {
+      state.items.push(Object.assign({ id: uid(), status: "pending", refundAmount: null }, data));
+      showToast("등록했어요");
+    }
+    closeModal();
+    render();
+  });
+
+  // ---------- delete ----------
+  var confirmOverlay = document.getElementById("confirmOverlay");
+  document.getElementById("btnDelete").addEventListener("click", function(){
+    confirmOverlay.classList.remove("hidden");
+  });
+  document.getElementById("btnConfirmCancel").addEventListener("click", function(){
+    confirmOverlay.classList.add("hidden");
+  });
+  document.getElementById("btnConfirmOk").addEventListener("click", function(){
+    state.items = state.items.filter(function(i){ return i.id !== state.editingId; });
+    confirmOverlay.classList.add("hidden");
+    closeModal();
+    showToast("삭제했어요");
+    render();
+  });
+
+  // ---------- status modal ----------
+  var statusOverlay = document.getElementById("statusOverlay");
+  var statusOptionsEl = document.getElementById("statusOptions");
+  var refundAmountWrap = document.getElementById("refundAmountWrap");
+
+  function openStatusModal(id){
+    state.statusTargetId = id;
+    refundAmountWrap.classList.add("hidden");
+    var it = state.items.find(function(i){ return i.id === id; });
+    statusOptionsEl.innerHTML = Object.keys(STATUS).map(function(key){
+      var active = it.status === key;
+      return '<button data-status="'+key+'" class="status-opt text-left text-sm font-semibold px-3.5 py-2.5 rounded-xl ring-1 transition ' +
+        (active ? "ring-stone-900 bg-stone-900 text-white" : "ring-stone-200 hover:bg-stone-50") + '">' + STATUS[key].label + '</button>';
+    }).join("");
+    statusOverlay.classList.remove("hidden");
+  }
+
+  statusOptionsEl.addEventListener("click", function(e){
+    var btn = e.target.closest(".status-opt");
+    if (!btn) return;
+    var newStatus = btn.dataset.status;
+    if (newStatus === "refunded"){
+      refundAmountWrap.classList.remove("hidden");
+      var it = state.items.find(function(i){ return i.id === state.statusTargetId; });
+      document.getElementById("fRefundAmount").value = it.refundAmount != null ? it.refundAmount : it.price;
+      openStatusModal(state.statusTargetId);
+      refundAmountWrap.classList.remove("hidden");
+      statusOptionsEl.querySelectorAll(".status-opt").forEach(function(b){
+        if (b.dataset.status === "refunded"){
+          b.className = "status-opt text-left text-sm font-semibold px-3.5 py-2.5 rounded-xl ring-1 ring-stone-900 bg-stone-900 text-white transition";
+        }
+      });
+      return;
+    }
+    var it = state.items.find(function(i){ return i.id === state.statusTargetId; });
+    it.status = newStatus;
+    statusOverlay.classList.add("hidden");
+    showToast("상태를 변경했어요");
+    render();
+  });
+
+  document.getElementById("btnConfirmRefund").addEventListener("click", function(){
+    var it = state.items.find(function(i){ return i.id === state.statusTargetId; });
+    it.status = "refunded";
+    it.refundAmount = Number(document.getElementById("fRefundAmount").value) || 0;
+    statusOverlay.classList.add("hidden");
+    showToast("환불완료로 변경했어요");
+    render();
+  });
+
+  document.getElementById("btnCloseStatus").addEventListener("click", function(){
+    statusOverlay.classList.add("hidden");
+  });
+  statusOverlay.addEventListener("click", function(e){ if (e.target === statusOverlay) statusOverlay.classList.add("hidden"); });
+
+  // ---------- list click delegation ----------
+  document.getElementById("list").addEventListener("click", function(e){
+    if (e.target.closest('[data-stop]')){ e.stopPropagation(); return; }
+    var statusBtn = e.target.closest('[data-action="status"]');
+    if (statusBtn){
+      e.stopPropagation();
+      openStatusModal(statusBtn.dataset.id);
+      return;
+    }
+    var card = e.target.closest('[data-action="edit"]');
+    if (card) openEditModal(card.dataset.id);
+  });
+
+  // ---------- tabs ----------
+  document.getElementById("tabs").addEventListener("click", function(e){
+    var btn = e.target.closest(".tab-btn");
+    if (!btn) return;
+    state.tab = btn.dataset.tab;
+    render();
+  });
+
+  render();
+})();
+</script>
+</body>
+</html>
