@@ -790,8 +790,6 @@
     "nike.com": "Nike",
     "macys.com": "Macy's"
   };
-  var IMPORT_KEYWORDS = /order\s*(confirmation|confirmed|placed|number)|shipped|shipping\s*confirmation|out for delivery|has\s*shipped|your\s*order|tracking|invoice|receipt|주문\s*확인|배송/i;
-
   function matchStoreFromSender(fromAddr){
     fromAddr = (fromAddr||"").toLowerCase();
     for (var domain in STORE_DOMAINS){
@@ -832,7 +830,7 @@
   }
 
   function fetchAndScanEmails(accessToken){
-    var url = "https://graph.microsoft.com/v1.0/me/messages?$top=50&$orderby=receivedDateTime desc&$select=subject,from,receivedDateTime,body";
+    var url = "https://graph.microsoft.com/v1.0/me/messages?$top=150&$orderby=receivedDateTime desc&$select=subject,from,receivedDateTime,body";
     return fetch(url, {
       headers: {
         "Authorization": "Bearer " + accessToken,
@@ -859,7 +857,6 @@
       if (!store) return;
       var subject = msg.subject || "";
       var bodyText = (msg.body && msg.body.content) || "";
-      if (!IMPORT_KEYWORDS.test(subject) && !IMPORT_KEYWORDS.test(bodyText.slice(0, 500))) return;
 
       var parsed = parseEmailText(subject + "\n" + bodyText);
       if (!parsed.store) parsed.store = store;
