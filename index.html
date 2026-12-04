@@ -790,6 +790,8 @@
     "nike.com": "Nike",
     "macys.com": "Macy's"
   };
+  var IMPORT_KEYWORDS = /order\s*(confirmation|confirmed|placed|number|receipt)|shipping\s*confirmation|shipped|has\s*shipped|out for delivery|your\s*order|return\s*(confirmation|received|label)|refund\s*(confirmation|issued|processed)|tracking|invoice|receipt|주문\s*확인|배송|반품\s*확인|환불\s*확인/i;
+
   function matchStoreFromSender(fromAddr){
     fromAddr = (fromAddr||"").toLowerCase();
     for (var domain in STORE_DOMAINS){
@@ -853,6 +855,7 @@
       if (!store) return;
       var subject = msg.subject || "";
       var bodyText = (msg.body && msg.body.content) || "";
+      if (!IMPORT_KEYWORDS.test(subject) && !IMPORT_KEYWORDS.test(bodyText.slice(0, 500))) return;
 
       var parsed = parseEmailText(subject + "\n" + bodyText);
       if (!parsed.store) parsed.store = store;
