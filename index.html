@@ -419,8 +419,16 @@
       }
     }
     if (!result.trackingNo){
-      var genericTrack = text.match(/tracking\s*(?:number|#|info)?[:\s]*([A-Za-z0-9]{8,30})/i);
+      var genericTrack = text.match(/tracking\s*(?:number|#|info)?[:\s#]*([A-Za-z0-9]{8,30})/i);
       if (genericTrack) result.trackingNo = genericTrack[1];
+    }
+    if (result.trackingNo && !result.carrier){
+      var tn = result.trackingNo;
+      if (/^1Z[0-9A-Z]{16}$/i.test(tn)) result.carrier = "UPS";
+      else if (/^\d{20,22}$/.test(tn)) result.carrier = "USPS";
+      else if (/^\d{12}$/.test(tn) || /^\d{15}$/.test(tn)) result.carrier = "FedEx";
+      else if (/^\d{10,11}$/.test(tn)) result.carrier = "DHL";
+      else if (/^TBA\d{10,15}$/i.test(tn)) result.carrier = "Amazon Logistics";
     }
 
     var dateMatch = text.match(/(?:arriving|estimated delivery|delivery date|expected delivery|배송\s*예정)[^\n]{0,25}?([A-Za-z]{3,9}\.?\s+\d{1,2}(?:,?\s*\d{4})?|\d{1,2}\/\d{1,2}\/\d{2,4})/i);
