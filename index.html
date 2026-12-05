@@ -216,7 +216,8 @@
       <input id="fRefundAmount" type="number" min="0" step="0.01" class="w-full border border-stone-300 rounded-lg px-3 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-stone-900">
       <button id="btnConfirmRefund" class="mt-3 w-full text-sm font-semibold text-white bg-stone-900 px-4 py-2.5 rounded-xl hover:bg-stone-700">확인</button>
     </div>
-    <button id="btnCloseStatus" class="mt-3 w-full text-sm font-semibold text-stone-500 px-4 py-2.5 rounded-xl hover:bg-stone-100">닫기</button>
+    <button id="btnDeleteFromStatus" class="mt-3 w-full text-sm font-semibold text-red-600 ring-1 ring-red-200 px-4 py-2.5 rounded-xl hover:bg-red-50">삭제</button>
+    <button id="btnCloseStatus" class="mt-2 w-full text-sm font-semibold text-stone-500 px-4 py-2.5 rounded-xl hover:bg-stone-100">닫기</button>
   </div>
 </div>
 
@@ -394,32 +395,39 @@
       }
     }
 
-    var carrierPatterns = [
-      { name: "UPS", re: /\bUPS\b/i, trackRe: /\b1Z[0-9A-Z]{16}\b/i },
-      { name: "FedEx", re: /\bFed\s*Ex\b/i, trackRe: /\b\d{15}\b|\b\d{12}\b/ },
-      { name: "USPS", re: /\bUSPS\b/i, trackRe: /\b\d{20,22}\b/ },
-      { name: "DHL", re: /\bDHL\b/i, trackRe: /\b\d{10,11}\b/ },
-      { name: "Amazon Logistics", re: /\bAMZL\b|Amazon\s*Logistics/i, trackRe: /\bTBA\d{10,15}\b/i }
+    var urlTrackPatterns = [
+      { name: "UPS", re: /tracknum=([A-Za-z0-9]{8,30})/i },
+      { name: "FedEx", re: /trknbr=([A-Za-z0-9]{8,30})/i },
+      { name: "FedEx", re: /trackingnumber=([A-Za-z0-9]{8,30})/i },
+      { name: "FedEx", re: /tracknumbers=([A-Za-z0-9]{8,30})/i },
+      { name: "USPS", re: /tLabels=([A-Za-z0-9]{8,30})/i },
+      { name: "DHL", re: /tracking-id=([A-Za-z0-9]{8,30})/i }
     ];
-    for (var i=0;i<carrierPatterns.length;i++){
-      if (carrierPatterns[i].re.test(text)){
-        result.carrier = carrierPatterns[i].name;
-        var tm = text.match(carrierPatterns[i].trackRe);
-        if (tm) result.trackingNo = tm[0];
-        break;
+    for (var j=0;j<urlTrackPatterns.length;j++){
+      var um = text.match(urlTrackPatterns[j].re);
+      if (um){ result.trackingNo = um[1]; result.carrier = urlTrackPatterns[j].name; break; }
+    }
+
+    if (!result.trackingNo){
+      var carrierPatterns = [
+        { name: "UPS", re: /\bUPS\b/i, trackRe: /\b1Z[0-9A-Z]{16}\b/i },
+        { name: "FedEx", re: /\bFed\s*Ex\b/i, trackRe: /\b\d{15}\b|\b\d{12}\b/ },
+        { name: "USPS", re: /\bUSPS\b/i, trackRe: /\b\d{20,22}\b/ },
+        { name: "DHL", re: /\bDHL\b/i, trackRe: /\b\d{10,11}\b/ },
+        { name: "Amazon Logistics", re: /\bAMZL\b|Amazon\s*Logistics/i, trackRe: /\bTBA\d{10,15}\b/i }
+      ];
+      for (var i=0;i<carrierPatterns.length;i++){
+        if (carrierPatterns[i].re.test(text)){
+          var tm = text.match(carrierPatterns[i].trackRe);
+          if (tm){ result.trackingNo = tm[0]; result.carrier = carrierPatterns[i].name; break; }
+          if (!result.carrier) result.carrier = carrierPatterns[i].name;
+        }
       }
     }
+
     if (!result.trackingNo){
-      var urlTrackPatterns = [
-        { name: "UPS", re: /tracknum=([A-Za-z0-9]{8,30})/i },
-        { name: "FedEx", re: /trknbr=([A-Za-z0-9]{8,30})/i },
-        { name: "USPS", re: /tLabels=([A-Za-z0-9]{8,30})/i },
-        { name: "DHL", re: /tracking-id=([A-Za-z0-9]{8,30})/i }
-      ];
-      for (var j=0;j<urlTrackPatterns.length;j++){
-        var um = text.match(urlTrackPatterns[j].re);
-        if (um){ result.trackingNo = um[1]; if (!result.carrier) result.carrier = urlTrackPatterns[j].name; break; }
-      }
+      var genericUrlTrack = text.match(/track(?:ing)?[\/=]([A-Za-z0-9]{10,30})(?=[&"'\s]|$)/i);
+      if (genericUrlTrack) result.trackingNo = genericUrlTrack[1];
     }
     if (!result.trackingNo){
       var genericTrack = text.match(/tracking\s*(?:number|#|info)?[:\s#]*([A-Za-z0-9]{8,30})/i);
@@ -831,6 +839,96 @@
     return STORE_PRESETS.find(function(s){ return s.name === name; });
   }
 
+  var IMPORT_SUBJECT_PATTERNS = [
+    /package has arrived/i,
+    /package will be delivered/i,
+    /order\s*#/i,
+    /we.?ve received your return request/i,
+    /order confirmation/i
+  ];
+  function subjectMatches(subject){
+    return IMPORT_SUBJECT_PATTERNS.some(function(re){ return re.test(subject); });
+  }
+
+  function extractHrefs(html){
+    var hrefs = [];
+    var re = /href\s*=\s*["']([^"']+)["']/gi;
+    var m;
+    while ((m = re.exec(html))) hrefs.push(m[1]);
+    return hrefs;
+  }
+
+  function extractImgAlts(html){
+    var alts = [];
+    var re = /<img\b[^>]*\balt\s*=\s*["']([^"']+)["']/gi;
+    var m;
+    while ((m = re.exec(html))) alts.push(m[1]);
+    return alts;
+  }
+
+  function htmlToText(html){
+    return html
+      .replace(/<style[\s\S]*?<\/style>/gi, " ")
+      .replace(/<script[\s\S]*?<\/script>/gi, " ")
+      .replace(/<br\s*\/?>/gi, "\n")
+      .replace(/<\/(p|div|tr|li|h[1-6])>/gi, "\n")
+      .replace(/<[^>]+>/g, " ")
+      .replace(/&nbsp;/gi, " ")
+      .replace(/&amp;/gi, "&")
+      .replace(/&lt;/gi, "<")
+      .replace(/&gt;/gi, ">")
+      .replace(/&#39;/gi, "'")
+      .replace(/&quot;/gi, '"')
+      .replace(/[ \t]+/g, " ")
+      .replace(/\n{2,}/g, "\n")
+      .trim();
+  }
+
+  function cleanSubjectForName(subject, storeName){
+    var s = subject || "";
+    var noise = [
+      /order\s*confirmation/gi,
+      /order\s*#\s*[A-Za-z0-9\-]+/gi,
+      /your\s*order\s*(has|is)?\s*(on its way|shipped|out for delivery)?/gi,
+      /package\s*(has\s*arrived|will\s*be\s*delivered)/gi,
+      /we.?ve received your return request/gi,
+      /thank you for your order/gi,
+      /shipping confirmation/gi,
+      /delivery confirmation/gi,
+      /tracking (number|info)/gi,
+      /has shipped/gi,
+      /is on (its|it's) way/gi,
+      /out for delivery/gi,
+      /has been delivered/gi,
+      /en route/gi,
+      /^\s*re:\s*/gi,
+      /^\s*fwd:\s*/gi
+    ];
+    var cleaned = s;
+    noise.forEach(function(re){ cleaned = cleaned.replace(re, " "); });
+    if (storeName){
+      cleaned = cleaned.replace(new RegExp(storeName.replace(/[.*+?^${}()|[\]\\]/g,"\\$&"), "gi"), " ");
+    }
+    cleaned = cleaned.replace(/[-|:•,#]+/g, " ").replace(/\s{2,}/g, " ").trim();
+    return cleaned;
+  }
+
+  function guessProductName(subject, bodyText, imgAlts, storeName){
+    var labelMatch = bodyText.match(/(?:^|\n)\s*(?:item|product|description|상품명)\s*[:\-]\s*([^\n]{3,80})/i);
+    if (labelMatch) return labelMatch[1].trim();
+
+    if (imgAlts && imgAlts.length){
+      var skip = /^\s*$|logo|icon|banner|header|footer|divider|spacer|arrow|button|star|badge/i;
+      for (var i=0;i<imgAlts.length;i++){
+        var a = imgAlts[i].trim();
+        if (a.length >= 8 && a.length <= 90 && !skip.test(a)) return a;
+      }
+    }
+
+    var cleaned = cleanSubjectForName(subject, storeName);
+    return cleaned || null;
+  }
+
   var importCandidates = [];
 
   function handleImportClick(){
@@ -846,7 +944,7 @@
       : msalInstance.loginPopup({ scopes: ["Mail.Read"] });
 
     tokenPromise.then(function(tokenResp){
-      document.getElementById("importSubtitle").textContent = "최근 메일에서 주문/배송 관련 내용을 찾고 있어요...";
+      document.getElementById("importSubtitle").textContent = "최근 30일 메일에서 주문/배송 관련 내용을 찾고 있어요...";
       return fetchAndScanEmails(tokenResp.accessToken);
     }).catch(function(err){
       document.getElementById("importSubtitle").textContent = "로그인에 실패했어요. 다시 시도해주세요.";
@@ -855,11 +953,13 @@
   }
 
   function fetchAndScanEmails(accessToken){
-    var url = "https://graph.microsoft.com/v1.0/me/messages?$top=150&$orderby=receivedDateTime desc&$select=subject,from,receivedDateTime,body";
+    var since = new Date();
+    since.setDate(since.getDate() - 30);
+    var filter = "receivedDateTime ge " + since.toISOString();
+    var url = "https://graph.microsoft.com/v1.0/me/messages?$top=250&$orderby=receivedDateTime desc&$select=subject,from,receivedDateTime,body&$filter=" + encodeURIComponent(filter);
     return fetch(url, {
       headers: {
-        "Authorization": "Bearer " + accessToken,
-        "Prefer": 'outlook.body-content-type="text"'
+        "Authorization": "Bearer " + accessToken
       }
     }).then(function(r){
       if (!r.ok) throw new Error("graph fetch failed: " + r.status);
@@ -881,15 +981,23 @@
       var fromName = (msg.from && msg.from.emailAddress && msg.from.emailAddress.name) || "";
       var store = matchStoreFromSender(fromAddr);
       var subject = msg.subject || "";
-      if (!/order|shipping/i.test(subject)) return;
-      var bodyText = (msg.body && msg.body.content) || "";
+      if (!subjectMatches(subject)) return;
 
-      var parsed = parseEmailText(subject + "\n" + bodyText);
+      var rawBody = (msg.body && msg.body.content) || "";
+      var isHtml = msg.body && msg.body.contentType === "html";
+      var plainText = isHtml ? htmlToText(rawBody) : rawBody;
+      var hrefs = isHtml ? extractHrefs(rawBody) : [];
+      var imgAlts = isHtml ? extractImgAlts(rawBody) : [];
+      var fullText = subject + "\n" + plainText + "\n" + hrefs.join("\n");
+
+      var parsed = parseEmailText(fullText);
       if (!parsed.store) parsed.store = store || fromName || "직접입력";
+      var productName = guessProductName(subject, plainText, imgAlts, parsed.store);
       var dup = parsed.orderNo && existingOrderNos.indexOf(parsed.orderNo) !== -1;
 
       importCandidates.push({
         subject: subject,
+        productName: productName,
         store: parsed.store,
         price: parsed.price != null ? parsed.price : null,
         orderNo: parsed.orderNo || "",
@@ -922,7 +1030,7 @@
       return '<label class="flex items-start gap-2.5 border border-stone-200 rounded-xl p-3 cursor-pointer hover:bg-stone-50">' +
         '<input type="checkbox" data-idx="'+idx+'" class="import-check mt-1" '+(c.dup ? "" : "checked")+'>' +
         '<span class="min-w-0">' +
-          '<span class="block text-sm font-semibold truncate">'+escapeHtml(c.store)+' · '+escapeHtml(c.subject || "(제목없음)")+'</span>' +
+          '<span class="block text-sm font-semibold truncate">'+escapeHtml(c.store)+' · '+escapeHtml(c.productName || c.subject || "(제목없음)")+'</span>' +
           '<span class="block text-xs text-stone-400 mt-0.5">'+(detailBits.join(" · ") || "세부정보 없음")+(c.dup ? ' · <span class="text-amber-600 font-semibold">이미 등록된 주문번호</span>' : '')+'</span>' +
         '</span>' +
       '</label>';
@@ -954,7 +1062,7 @@
         id: uid(),
         status: "pending",
         refundAmount: null,
-        name: c.subject ? c.subject.slice(0, 60) : (c.store + " 주문"),
+        name: c.productName || (c.subject ? c.subject.slice(0, 60) : (c.store + " 주문")),
         store: c.store,
         price: c.price != null ? c.price : 0,
         purchaseDate: purchaseDate,
@@ -1093,16 +1201,23 @@
 
   // ---------- delete ----------
   var confirmOverlay = document.getElementById("confirmOverlay");
-  document.getElementById("btnDelete").addEventListener("click", function(){
+  var pendingDeleteId = null;
+  function openConfirmDelete(id){
+    pendingDeleteId = id;
     confirmOverlay.classList.remove("hidden");
+  }
+  document.getElementById("btnDelete").addEventListener("click", function(){
+    openConfirmDelete(state.editingId);
   });
   document.getElementById("btnConfirmCancel").addEventListener("click", function(){
     confirmOverlay.classList.add("hidden");
   });
   document.getElementById("btnConfirmOk").addEventListener("click", function(){
-    state.items = state.items.filter(function(i){ return i.id !== state.editingId; });
+    state.items = state.items.filter(function(i){ return i.id !== pendingDeleteId; });
     confirmOverlay.classList.add("hidden");
     closeModal();
+    statusOverlay.classList.add("hidden");
+    pendingDeleteId = null;
     showToast("삭제했어요");
     render();
   });
@@ -1161,6 +1276,10 @@
     statusOverlay.classList.add("hidden");
   });
   statusOverlay.addEventListener("click", function(e){ if (e.target === statusOverlay) statusOverlay.classList.add("hidden"); });
+
+  document.getElementById("btnDeleteFromStatus").addEventListener("click", function(){
+    openConfirmDelete(state.statusTargetId);
+  });
 
   // ---------- list click delegation ----------
   document.getElementById("list").addEventListener("click", function(e){
